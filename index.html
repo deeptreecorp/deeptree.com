@@ -67,7 +67,7 @@
     var still = matchMedia('(prefers-reduced-motion: reduce)').matches;
     var dpr = Math.min(devicePixelRatio || 1, 2), W, H, N, t0;
     // One entry per node; a node with a parent draws the segment from it.
-    var bx, by, ox, oy, vx, vy, par, dep, tt, du, leaf, ph, kids;
+    var bx, by, ox, oy, lx, ly, ix, iy, vx, vy, par, dep, tt, du, leaf, ph, kids;
     var ptr = { x: -1e4, y: -1e4, vx: 0, vy: 0, on: false }, pulses = [];
 
     function grow() {
@@ -102,13 +102,16 @@
       N = L.bx.length;
       bx = Float32Array.from(L.bx); by = Float32Array.from(L.by); par = Int32Array.from(L.par);
       dep = Uint8Array.from(L.dep); tt = Float32Array.from(L.tt); du = Float32Array.from(L.du); leaf = Uint8Array.from(L.leaf);
-      ox = new Float32Array(N); oy = new Float32Array(N); vx = new Float32Array(N); vy = new Float32Array(N);
+      ox = new Float32Array(N); oy = new Float32Array(N); lx = new Float32Array(N); ly = new Float32Array(N);
+      ix = new Float32Array(N); iy = new Float32Array(N); vx = new Float32Array(N); vy = new Float32Array(N);
       ph = new Float32Array(N); kids = [];
       for (var i = 0; i < N; i++) { ph[i] = Math.random() * 6.28; kids.push([]); if (par[i] >= 0) kids[par[i]].push(i); }
       pulses = []; t0 = performance.now();
     }
 
-    // Shake: the pointer pushes nearby nodes; springs pull them home.
+    // Shake: the pointer pushes nearby joints and springs pull them home.
+    // Joints are linked: each one trails its parent's movement, so a push
+    // near the top ripples down through everything below it.
     var R = 110;
     function physics() {
       var sp = Math.sqrt(ptr.vx * ptr.vx + ptr.vy * ptr.vy), push = Math.min(sp, 40) * 0.05;
@@ -121,8 +124,12 @@
             vy[i] += (dy / d * 0.6 + ptr.vy / (sp || 1) * 0.4) * f;
           }
         }
-        vx[i] = (vx[i] - ox[i] * 0.06) * 0.9; vy[i] = (vy[i] - oy[i] * 0.06) * 0.9;
-        ox[i] += vx[i]; oy[i] += vy[i];
+        vx[i] = (vx[i] - lx[i] * 0.06) * 0.9; vy[i] = (vy[i] - ly[i] * 0.06) * 0.9;
+        lx[i] += vx[i]; ly[i] += vy[i];
+        // Parents come before children in the arrays, so ox[p] is already this frame's.
+        var p = par[i];
+        ix[i] += (ox[p] * 0.97 - ix[i]) * 0.28; iy[i] += (oy[p] * 0.97 - iy[i]) * 0.28;
+        ox[i] = ix[i] + lx[i]; oy[i] = iy[i] + ly[i];
       }
       ptr.vx *= 0.8; ptr.vy *= 0.8;
     }
