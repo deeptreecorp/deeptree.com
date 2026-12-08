@@ -10,7 +10,8 @@
   <style>
     html, body { margin: 0; height: 100%; background: #050607; overflow: hidden; }
     body { color: #8a9099; font: 12px/1.6 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
-    canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
+    canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; }
+    body { -webkit-tap-highlight-color: transparent; touch-action: none; }
     .mark {
       position: fixed; left: 50%; top: 30%; transform: translate(-50%, -50%);
       margin: 0; color: #d9dee5; font: 400 22px/1 "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
@@ -61,58 +62,153 @@
   <script>
   (function () {
     // Roots that grow differently on every visit. Their tips stay faintly lit.
+    // A passing cursor or finger shakes them; a tap sends light down from that point.
     var c = document.getElementById('c'), x = c.getContext('2d');
     var still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    var dpr = Math.min(devicePixelRatio || 1, 2), W, H, segs, tips, t0;
+    var dpr = Math.min(devicePixelRatio || 1, 2), W, H, N, t0;
+    // One entry per node; a node with a parent draws the segment from it.
+    var bx, by, ox, oy, vx, vy, par, dep, tt, du, leaf, ph, kids;
+    var ptr = { x: -1e4, y: -1e4, vx: 0, vy: 0, on: false }, pulses = [];
 
     function grow() {
       W = innerWidth; H = innerHeight;
       c.width = W * dpr; c.height = H * dpr; x.setTransform(dpr, 0, 0, dpr, 0, 0);
-      segs = []; tips = [];
-      var len = Math.min(H * 0.155, W * 0.24), oy = H * 0.3 + 18;
+      var L = { bx: [], by: [], par: [], dep: [], tt: [], du: [], leaf: [] };
+      function node(px, py, p, d, t, dur, isLeaf) {
+        L.bx.push(px); L.by.push(py); L.par.push(p); L.dep.push(d); L.tt.push(t); L.du.push(dur); L.leaf.push(isLeaf);
+        return L.bx.length - 1;
+      }
+      var len = Math.min(H * 0.155, W * 0.24), oy0 = H * 0.3 + 18;
       var sx = Math.max(1, Math.min(1.7, W / H * 0.95)); // spread wider on wide screens
-      (function branch(px, py, a, l, d, t) {
+      var root = node(W / 2, oy0, -1, 0, 0, 0, 0);
+      (function branch(from, px, py, a, l, d, t) {
         // Roots wander: each run is two jittered steps, so lines bend.
         var mx = px + Math.cos(a) * l * 0.5 * sx, my = py + Math.sin(a) * l * 0.5;
         var a2 = a + (Math.random() - 0.5) * 0.5;
         var nx = mx + Math.cos(a2) * l * 0.5 * sx, ny = my + Math.sin(a2) * l * 0.5;
-        var dur = 300 + l * 7;
-        segs.push({ x0: px, y0: py, x1: mx, y1: my, d: d, t: t, dur: dur / 2 });
-        segs.push({ x0: mx, y0: my, x1: nx, y1: ny, d: d, t: t + dur / 2, dur: dur / 2 });
-        if (d >= 11 || l < 3) { tips.push({ x: nx, y: ny, t: t + dur, p: Math.random() * 6.28 }); return; }
+        var dur = 300 + l * 7, end = d >= 11 || l < 3;
+        var m = node(mx, my, from, d, t, dur / 2, 0);
+        var e = node(nx, ny, m, d, t + dur / 2, dur / 2, end ? 1 : 0);
+        if (end) return;
         var r = Math.random(), n = d < 1 ? 3 : (d > 2 && r < 0.4 ? 1 : r > 0.9 ? 3 : 2);
         for (var i = 0; i < n; i++) {
           var spread = 0.35 + Math.random() * 0.35 + (d < 2 ? 0.35 : 0);
           var na = a2 + (i - (n - 1) / 2) * spread + (Math.random() - 0.5) * 0.35;
           // Pull wandering roots back toward down so none climb upward.
           na = Math.PI / 2 + (na - Math.PI / 2) * (d < 2 ? 1 : 0.78);
-          branch(nx, ny, na, l * (0.8 + Math.random() * 0.12), d + 1, t + dur * 0.9);
+          branch(e, nx, ny, na, l * (0.8 + Math.random() * 0.12), d + 1, t + dur * 0.9);
         }
-      })(W / 2, oy, Math.PI / 2, len * 0.6, 0, 0);
-      t0 = performance.now();
+      })(root, W / 2, oy0, Math.PI / 2, len * 0.6, 0, 0);
+      N = L.bx.length;
+      bx = Float32Array.from(L.bx); by = Float32Array.from(L.by); par = Int32Array.from(L.par);
+      dep = Uint8Array.from(L.dep); tt = Float32Array.from(L.tt); du = Float32Array.from(L.du); leaf = Uint8Array.from(L.leaf);
+      ox = new Float32Array(N); oy = new Float32Array(N); vx = new Float32Array(N); vy = new Float32Array(N);
+      ph = new Float32Array(N); kids = [];
+      for (var i = 0; i < N; i++) { ph[i] = Math.random() * 6.28; kids.push([]); if (par[i] >= 0) kids[par[i]].push(i); }
+      pulses = []; t0 = performance.now();
     }
 
+    // Shake: the pointer pushes nearby nodes; springs pull them home.
+    var R = 110;
+    function physics() {
+      var sp = Math.sqrt(ptr.vx * ptr.vx + ptr.vy * ptr.vy), push = Math.min(sp, 40) * 0.05;
+      for (var i = 1; i < N; i++) {
+        if (push > 0.01) {
+          var dx = bx[i] + ox[i] - ptr.x, dy = by[i] + oy[i] - ptr.y, d2 = dx * dx + dy * dy;
+          if (d2 < R * R) {
+            var d = Math.sqrt(d2) || 1, f = (1 - d / R); f *= f * push * Math.min(1, dep[i] / 2 + 0.3);
+            vx[i] += (dx / d * 0.6 + ptr.vx / (sp || 1) * 0.4) * f;
+            vy[i] += (dy / d * 0.6 + ptr.vy / (sp || 1) * 0.4) * f;
+          }
+        }
+        vx[i] = (vx[i] - ox[i] * 0.06) * 0.9; vy[i] = (vy[i] - oy[i] * 0.06) * 0.9;
+        ox[i] += vx[i]; oy[i] += vy[i];
+      }
+      ptr.vx *= 0.8; ptr.vy *= 0.8;
+    }
+
+    // Pulse: walk the subtree below the tapped node, recording path length.
+    function pulse(px, py) {
+      var best = -1, bd = 70 * 70;
+      for (var i = 0; i < N; i++) {
+        var dx = bx[i] + ox[i] - px, dy = by[i] + oy[i] - py, d2 = dx * dx + dy * dy;
+        if (d2 < bd) { bd = d2; best = i; }
+      }
+      if (best < 0) return;
+      var dist = new Float32Array(N).fill(-1), stack = [best], max = 0;
+      dist[best] = 0;
+      while (stack.length) {
+        var n = stack.pop(), k = kids[n];
+        for (var j = 0; j < k.length; j++) {
+          var ch = k[j]; dist[ch] = dist[n] + Math.hypot(bx[ch] - bx[n], by[ch] - by[n]);
+          if (dist[ch] > max) max = dist[ch];
+          stack.push(ch);
+        }
+      }
+      pulses.push({ s: performance.now(), dist: dist, max: max });
+      if (pulses.length > 5) pulses.shift();
+    }
+
+    var SPEED = 0.3, TRAIL = 120;
     function frame(now) {
       var t = still ? 1e9 : now - t0;
+      if (!still) physics();
       x.clearRect(0, 0, W, H);
       x.lineCap = 'round';
-      for (var i = 0; i < segs.length; i++) {
-        var s = segs[i], k = (t - s.t) / s.dur;
+      for (var i = 1; i < N; i++) {
+        var k = (t - tt[i]) / du[i];
         if (k <= 0) continue;
         if (k > 1) k = 1;
-        x.strokeStyle = 'rgba(160,190,230,' + Math.max(0.06, 0.55 - s.d * 0.045) + ')';
-        x.lineWidth = Math.max(0.4, 1.8 - s.d * 0.2);
-        x.beginPath(); x.moveTo(s.x0, s.y0);
-        x.lineTo(s.x0 + (s.x1 - s.x0) * k, s.y0 + (s.y1 - s.y0) * k); x.stroke();
+        var p = par[i], x0 = bx[p] + ox[p], y0 = by[p] + oy[p];
+        var x1 = x0 + (bx[i] + ox[i] - x0) * k, y1 = y0 + (by[i] + oy[i] - y0) * k;
+        x.strokeStyle = 'rgba(160,190,230,' + Math.max(0.06, 0.55 - dep[i] * 0.045) + ')';
+        x.lineWidth = Math.max(0.4, 1.8 - dep[i] * 0.2);
+        x.beginPath(); x.moveTo(x0, y0); x.lineTo(x1, y1); x.stroke();
+        for (var q = 0; q < pulses.length; q++) {
+          var P = pulses[q], di = P.dist[i];
+          if (di < 0) continue;
+          var g = 1 - ((now - P.s) * SPEED - di) / TRAIL;
+          if (g <= 0 || g > 1.15) continue;
+          x.strokeStyle = 'rgba(120,230,160,' + Math.min(1, g) * 0.85 + ')';
+          x.lineWidth = Math.max(0.8, 2.2 - dep[i] * 0.15);
+          x.beginPath(); x.moveTo(x0, y0); x.lineTo(x1, y1); x.stroke();
+        }
       }
-      for (var j = 0; j < tips.length; j++) {
-        var p = tips[j], age = t - p.t;
+      for (var j = 0; j < N; j++) {
+        if (!leaf[j]) continue;
+        var age = t - tt[j] - du[j];
         if (age <= 0) continue;
-        var a = Math.min(1, age / 800) * (0.35 + 0.65 * (0.5 + 0.5 * Math.sin(now / 900 + p.p)));
-        x.fillStyle = 'rgba(95,211,141,' + (a * 0.4) + ')';
-        x.beginPath(); x.arc(p.x, p.y, 1, 0, 6.29); x.fill();
+        var a = Math.min(1, age / 800) * (0.35 + 0.65 * (0.5 + 0.5 * Math.sin(now / 900 + ph[j]))) * 0.4, rad = 1;
+        for (var q2 = 0; q2 < pulses.length; q2++) {
+          var P2 = pulses[q2], dj = P2.dist[j];
+          if (dj < 0) continue;
+          var since = (now - P2.s) * SPEED - dj;
+          if (since > 0 && since < 900) { var h = 1 - since / 900; a = Math.max(a, h); rad = 1 + h * 1.5; }
+        }
+        x.fillStyle = 'rgba(95,211,141,' + a + ')';
+        x.beginPath(); x.arc(bx[j] + ox[j], by[j] + oy[j], rad, 0, 6.29); x.fill();
       }
+      for (var z = pulses.length - 1; z >= 0; z--)
+        if ((now - pulses[z].s) * SPEED > pulses[z].max + 900 * SPEED + TRAIL) pulses.splice(z, 1);
       if (!still) requestAnimationFrame(frame);
+    }
+
+    if (!still) {
+      var down = null;
+      addEventListener('pointermove', function (e) {
+        if (ptr.on) { ptr.vx += e.clientX - ptr.x; ptr.vy += e.clientY - ptr.y; }
+        ptr.x = e.clientX; ptr.y = e.clientY; ptr.on = true;
+      }, { passive: true });
+      addEventListener('pointerdown', function (e) {
+        ptr.x = e.clientX; ptr.y = e.clientY; ptr.on = true; down = { x: e.clientX, y: e.clientY };
+      }, { passive: true });
+      addEventListener('pointerup', function (e) {
+        if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 10 && !(e.target.closest && e.target.closest('a')))
+          pulse(e.clientX, e.clientY);
+        down = null;
+        if (e.pointerType !== 'mouse') ptr.on = false;
+      }, { passive: true });
+      document.addEventListener('pointerleave', function () { ptr.on = false; });
     }
 
     var rt; addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(function () { grow(); if (still) frame(0); }, 150); });
