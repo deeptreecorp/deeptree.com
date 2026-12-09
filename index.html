@@ -238,19 +238,26 @@
 
     // Real signals: our agents' counts from Norns, and when we last pushed
     // code. Each part shows only if its source answers.
-    var parts = { counts: '', commit: '' };
+    var parts = { lead: 'agents at work', counts: '', commit: '' };
     function render() {
-      var bits = ['agents at work'];
+      var bits = [parts.lead];
       if (parts.counts) bits.push(parts.counts);
       if (parts.commit) bits.push(parts.commit);
       document.getElementById('s').textContent = bits.join(' · ');
     }
     function getJSON(url) { return fetch(url).then(function (r) { return r.ok ? r.json() : null; }); }
     var fmt = function (n) { return Number(n).toLocaleString('en-US'); };
+    var plural = function (n, one, many) { return fmt(n) + ' ' + (n === 1 ? one : many); };
 
     getJSON('https://cloud.nornscode.com/api/v1/public/stats').then(function (s) {
-      if (!s || typeof s.agents !== 'number' || typeof s.runs !== 'number') return;
-      parts.counts = fmt(s.agents) + (s.agents === 1 ? ' agent' : ' agents') + ' · ' + fmt(s.runs) + ' runs';
+      if (!s || typeof s.runs !== 'number') return;
+      if (typeof s.active_agents === 'number' && typeof s.active_runs === 'number') {
+        // "3 agents at work" when something is live; honest when nothing is.
+        parts.lead = s.active_agents ? plural(s.active_agents, 'agent', 'agents') + ' at work' : 'agents resting';
+        parts.counts = plural(s.active_runs, 'run', 'runs') + ' in flight · ' + fmt(s.runs) + ' all time';
+      } else if (typeof s.agents === 'number') {
+        parts.counts = plural(s.agents, 'agent', 'agents') + ' · ' + plural(s.runs, 'run', 'runs');
+      }
       render();
     }).catch(function () {});
 
