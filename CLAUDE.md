@@ -1,11 +1,11 @@
-# DeepTree Website
+# Deeptree Website
 
-This is the static website for DeepTree, hosted at https://deeptree.com
+This is the static website for Deeptree, hosted at https://deeptree.com
 
 ## Project Structure
 
 - `index.html` - Main landing page
-- `logo.png` - DeepTree logo
+- `logo.png` - Deeptree logo
 - `CNAME` - GitHub Pages custom domain configuration
 
 ## Hosting

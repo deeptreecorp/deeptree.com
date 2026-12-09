@@ -1,13 +1,13 @@
-# DeepTree Website
+# Deeptree Website
 
-The official website for DeepTree, live at https://deeptree.com
+The official website for Deeptree, live at https://deeptree.com
 
 ## Project Structure
 
 ```
 deeptree.com/
 ├── index.html    # Main landing page
-├── logo.png      # DeepTree logo
+├── logo.png      # Deeptree logo
 ├── CNAME         # Custom domain config
 ├── CLAUDE.md     # Claude Code context
 └── AGENTS.md     # AI agent guidelines
