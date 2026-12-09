@@ -18,9 +18,14 @@
       letter-spacing: -0.01em; font-style: italic;
       opacity: 0; animation: in 2s ease 0.3s forwards;
     }
+    .info { position: fixed; left: 24px; right: 280px; bottom: 20px; }
     .status {
-      position: fixed; left: 24px; bottom: 20px; margin: 0;
+      margin: 0;
       opacity: 0; animation: in 1.5s ease 2s forwards;
+    }
+    .stats {
+      margin: 0 0 2px 14px; color: #5a6069;
+      opacity: 0; animation: in 1.5s ease 2.2s forwards;
     }
     .status .dot {
       display: inline-block; width: 6px; height: 6px; border-radius: 50%;
@@ -32,19 +37,20 @@
       position: fixed; right: 24px; bottom: 20px; margin: 0;
       opacity: 0; animation: in 1.5s ease 2.3s forwards;
     }
-    .status, .contact { text-shadow: 0 0 6px #050607, 0 0 12px #050607; }
+    .status, .stats, .contact { text-shadow: 0 0 6px #050607, 0 0 12px #050607; }
     a { color: #8a9099; text-decoration: none; }
     a:hover { color: #e8ecf1; }
     @keyframes in { to { opacity: 1; } }
     @keyframes pulse { 0%,100% { opacity: .35; } 50% { opacity: 1; } }
     @keyframes blink { 50% { opacity: 0; } }
     @media (max-width: 520px) {
-      .status, .contact { left: 0; right: 0; text-align: center; }
-      .status { bottom: 44px; }
+      .contact { left: 0; right: 0; text-align: center; }
+      .info { left: 12px; right: 12px; bottom: 44px; text-align: center; }
+      .stats { margin: 0 0 4px; font-size: 11px; }
     }
-    .back .mark, .back .status, .back .contact { animation-duration: .8s; animation-delay: 0s; }
+    .back .mark, .back .status, .back .stats, .back .contact { animation-duration: .8s; animation-delay: 0s; }
     @media (prefers-reduced-motion: reduce) {
-      .mark, .status, .contact { animation: none; opacity: 1; }
+      .mark, .status, .stats, .contact { animation: none; opacity: 1; }
       .status .dot, .caret { animation: none; }
     }
   </style>
@@ -59,7 +65,10 @@
 <body>
   <canvas id="c" aria-hidden="true"></canvas>
   <h1 class="mark">deeptree</h1>
+  <div class="info">
+  <p class="stats" id="x"></p>
   <p class="status"><span class="dot"></span><span id="s">agents at work</span><span class="caret">_</span></p>
+  </div>
   <p class="contact"><a href="mailto:team@deeptree.com">team@deeptree.com</a> · <a href="/privacy.html">privacy</a></p>
   <script>
   (function () {
@@ -279,6 +288,15 @@
     }
     function getJSON(url) { return fetch(url).then(function (r) { return r.ok ? r.json() : null; }); }
     var fmt = function (n) { return Number(n).toLocaleString('en-US'); };
+    function compact(n) {
+      var u = [[1e9, 'B'], [1e6, 'M'], [1e3, 'K']];
+      for (var i = 0; i < u.length; i++) if (n >= u[i][0]) return (n / u[i][0]).toFixed(n >= u[i][0] * 100 ? 0 : 1).replace(/\.0$/, '') + u[i][1];
+      return String(n);
+    }
+    function span(sec) {
+      var d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60);
+      return d ? d + 'd ' + h + 'h' : h ? h + 'h ' + m + 'm' : Math.max(1, m) + 'm';
+    }
     var plural = function (n, one, many) { return fmt(n) + ' ' + (n === 1 ? one : many); };
 
     getJSON('https://cloud.nornscode.com/api/v1/public/stats').then(function (s) {
@@ -288,6 +306,15 @@
       parts.counts = (typeof s.active_runs === 'number' ? plural(s.active_runs, 'active run', 'active runs') + ' · ' : '') +
         plural(s.runs, 'total run', 'total runs');
       render();
+
+      // Second line: what all those runs have done.
+      var more = [];
+      if (typeof s.llm_turns === 'number') more.push(plural(s.llm_turns, 'llm turn', 'llm turns'));
+      if (typeof s.tool_calls === 'number') more.push(plural(s.tool_calls, 'tool call', 'tool calls'));
+      if (typeof s.checkpoints === 'number') more.push(plural(s.checkpoints, 'checkpoint', 'checkpoints'));
+      if (typeof s.tokens === 'number') more.push(compact(s.tokens) + ' tokens');
+      if (s.longest_run_seconds > 0) more.push('longest run ' + span(s.longest_run_seconds));
+      document.getElementById('x').textContent = more.join(' · ');
     }).catch(function () {});
 
     getJSON('https://api.github.com/orgs/nornscode/repos?sort=pushed&per_page=1').then(function (r) {
