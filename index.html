@@ -282,21 +282,18 @@
     var plural = function (n, one, many) { return fmt(n) + ' ' + (n === 1 ? one : many); };
 
     getJSON('https://cloud.nornscode.com/api/v1/public/stats').then(function (s) {
-      if (!s || typeof s.runs !== 'number') return;
-      if (typeof s.active_agents === 'number' && typeof s.active_runs === 'number') {
-        // "3 agents at work" when something is live; honest when nothing is.
-        parts.lead = s.active_agents ? plural(s.active_agents, 'agent', 'agents') + ' at work' : 'agents resting';
-        parts.counts = plural(s.active_runs, 'run', 'runs') + ' in flight · ' + fmt(s.runs) + ' all time';
-      } else if (typeof s.agents === 'number') {
-        parts.counts = plural(s.agents, 'agent', 'agents') + ' · ' + plural(s.runs, 'run', 'runs');
-      }
+      if (!s || typeof s.agents !== 'number' || typeof s.runs !== 'number') return;
+      // "7 agents · 5 active runs · 1,381 total runs"
+      parts.lead = plural(s.agents, 'agent', 'agents');
+      parts.counts = (typeof s.active_runs === 'number' ? plural(s.active_runs, 'active run', 'active runs') + ' · ' : '') +
+        plural(s.runs, 'total run', 'total runs');
       render();
     }).catch(function () {});
 
     getJSON('https://api.github.com/orgs/nornscode/repos?sort=pushed&per_page=1').then(function (r) {
       if (!r || !r[0] || !r[0].pushed_at) return;
       var m = Math.max(1, Math.round((Date.now() - new Date(r[0].pushed_at)) / 60000));
-      var ago = m < 60 ? m + 'm' : m < 2880 ? Math.round(m / 60) + 'h' : Math.round(m / 1440) + 'd';
+      var ago = m < 60 ? plural(m, 'min', 'mins') : m < 2880 ? plural(Math.round(m / 60), 'hr', 'hrs') : plural(Math.round(m / 1440), 'day', 'days');
       parts.commit = 'last commit ' + ago + ' ago';
       render();
     }).catch(function () {});
