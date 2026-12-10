@@ -76,7 +76,7 @@
     var bx, by, ox, oy, lx, ly, ix, iy, vx, vy, par, dep, tt, du, leaf, ph, kids;
     var ptr = { x: -1e4, y: -1e4, vx: 0, vy: 0, on: false }, pulses = [];
     // Live branches: one small tree per active run, growing from the tips of the roots.
-    var runs = [], tips = [], lenAt = 20, liveTarget = 0, nextCheck = 0, flashes = [], nextFlash = 0, glow;
+    var runs = [], tips = [], lenAt = 20, liveTarget = 0, nextCheck = 0, flashes = [], nextFlash = 0, nextBig = 0, glow;
 
     // First visit: the roots grow in. Coming back (or refreshing): the same
     // roots are already there, and a gust of wind sweeps through them.
@@ -270,8 +270,36 @@
     }
     // Activity: now and then a patch of the tree lights up at once and fades.
     // Sometimes it's a stretch of the roots, sometimes a run's branch and
-    // everything below it.
+    // everything below it. Every once in a while it's a big limb near the
+    // trunk instead: light sweeps down from that fork through everything
+    // below it, live branches included, so the motion doesn't stay out at
+    // the small ends.
+    function bigFlash(now) {
+      // Pick a depth first (1 to 3, equally likely) so the big forks near
+      // the trunk come up as often as the more numerous ones below them.
+      var want = 1 + Math.floor(Math.random() * 3), pool = [];
+      for (var i = 1; i < N; i++) if (dep[i] === want && dep[par[i]] < want) pool.push(i);
+      if (!pool.length) return;
+      var top = pool[Math.floor(Math.random() * pool.length)];
+      var set = [top], dl = [0], d = new Float32Array(N).fill(-1), stack = [top];
+      d[top] = 0;
+      while (stack.length) {
+        var n = stack.pop(), k = kids[n];
+        for (var j = 0; j < k.length; j++) {
+          var ch = k[j]; d[ch] = d[n] + Math.hypot(bx[ch] - bx[n], by[ch] - by[n]);
+          set.push(ch); dl.push(d[ch] / 0.35); stack.push(ch);
+        }
+      }
+      flashes.push({ s: now, set: set, dl: dl, len: 2600 });
+      if (flashes.length > 6) flashes.shift();
+      // Live branches growing from this limb light up as the sweep reaches them.
+      for (var q = 0; q < runs.length; q++) {
+        var r = runs[q]; while (r.p) r = r.p;
+        if (d[r.a] >= 0) runs[q].fl = now + d[r.a] / 0.35;
+      }
+    }
     function flash(now) {
+      if (now > nextBig) { nextBig = now + 14000 + Math.random() * 16000; bigFlash(now); return; }
       if (runs.length && Math.random() < 0.6) {
         var s = runs[Math.floor(Math.random() * runs.length)];
         for (var i = 0; i < runs.length; i++) { var r = runs[i]; while (r && r !== s) r = r.p; if (r) runs[i].fl = now; }
@@ -309,7 +337,7 @@
         x.lineWidth = Math.max(0.5, 1.1 - s.lvl * 0.12);
         x.beginPath(); x.moveTo(s.sx, s.sy); x.lineTo(s.ex, s.ey); x.stroke();
         // New growth is lit while it spreads and cools off after; a flash lights it again.
-        var hl = Math.max(k < 1 ? 1 : Math.max(0, 1 - (now - s.born - s.dur) / 1600), Math.max(0, 1 - (now - s.fl) / 1400));
+        var hl = Math.max(k < 1 ? 1 : Math.max(0, 1 - (now - s.born - s.dur) / 1600), now < s.fl ? 0 : Math.max(0, 1 - (now - s.fl) / 1400));
         if (hl > 0.01) {
           x.strokeStyle = 'rgba(190,255,215,' + hl * hl * 0.8 * fade + ')';
           x.lineWidth = Math.max(0.9, 1.8 - s.lvl * 0.15);
@@ -317,7 +345,7 @@
         }
         // The end glows: a flash on arrival, then a steady breathing light while it's live.
         if (!s.kids && k >= 1) {
-          var age = now - s.born - s.dur, flash = Math.max(0, 1 - age / 900, 1 - (now - s.fl) / 1200);
+          var age = now - s.born - s.dur, flash = Math.max(0, 1 - age / 900, now < s.fl ? 0 : 1 - (now - s.fl) / 1200);
           var a = (0.45 + 0.25 * Math.sin(now / 700 + s.ph) + flash * 0.5) * fade, rad = 1.1 + flash * 1.8;
           x.fillStyle = 'rgba(95,211,141,' + Math.min(1, a) * 0.22 + ')';
           x.beginPath(); x.arc(s.ex, s.ey, rad * 2.2, 0, 6.29); x.fill();
@@ -338,10 +366,24 @@
       if (!still) {
         glow.fill(0);
         for (var f = flashes.length - 1; f >= 0; f--) {
-          var F = flashes[f], fa = 1 - (now - F.s) / 1600;
+          var F = flashes[f], fl = F.len || 1600;
+          if (F.dl) {
+            // A sweep: each joint lights when the light reaches it, then fades.
+            var alive = false;
+            for (var fi = 0; fi < F.set.length; fi++) {
+              var since = now - F.s - F.dl[fi];
+              if (since < fl) alive = true;
+              if (since < 0) continue;
+              var fb = 1 - since / fl; if (fb <= 0) continue;
+              fb *= fb; if (glow[F.set[fi]] < fb) glow[F.set[fi]] = fb;
+            }
+            if (!alive) flashes.splice(f, 1);
+            continue;
+          }
+          var fa = 1 - (now - F.s) / fl;
           if (fa <= 0) { flashes.splice(f, 1); continue; }
           fa *= fa;
-          for (var fi = 0; fi < F.set.length; fi++) if (glow[F.set[fi]] < fa) glow[F.set[fi]] = fa;
+          for (var fi2 = 0; fi2 < F.set.length; fi2++) if (glow[F.set[fi2]] < fa) glow[F.set[fi2]] = fa;
         }
       }
       for (var i = 1; i < N; i++) {
@@ -384,8 +426,9 @@
       }
       if (!still) {
         // Live runs join once the roots are out; check on them every so often.
-        if (e > 3200 && now > nextCheck) { lifecycle(now); nextCheck = now + 500; }
-        if (e > 3600 && now > nextFlash) { flash(now); nextFlash = now + 500 + Math.random() * 1600; }
+        if (e > 3200 && now > nextCheck) { lifecycle(now); nextCheck = now + 1200; }
+        if (e > 3600 && !nextBig) nextBig = now + 8000 + Math.random() * 8000;
+        if (e > 3600 && now > nextFlash) { flash(now); nextFlash = now + 1500 + Math.random() * 3500; }
         liveBranches(now);
       }
       for (var z = pulses.length - 1; z >= 0; z--)
