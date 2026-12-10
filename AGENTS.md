@@ -1,8 +1,8 @@
-# Agent Guidelines for DeepTree Website
+# Agent Guidelines for Deeptree Website
 
 ## Overview
 
-This repository contains the static website for DeepTree (https://deeptree.com).
+This repository contains the static website for Deeptree (https://deeptree.com).
 
 ## Key Considerations
 
