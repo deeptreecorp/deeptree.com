@@ -151,9 +151,9 @@
     // Shake: the pointer pushes nearby joints and springs pull them home.
     // Joints are linked: each one trails its parent's movement, so a push
     // near the top ripples down through everything below it.
-    var R = 130;
+    var R = 110;
     function physics(now) {
-      var sp = Math.sqrt(ptr.vx * ptr.vx + ptr.vy * ptr.vy), push = Math.min(sp, 40) * 0.04;
+      var sp = Math.sqrt(ptr.vx * ptr.vx + ptr.vy * ptr.vy), push = Math.min(sp, 30) * 0.015;
       for (var i = 1; i < N; i++) {
         var flex = Math.min(1, dep[i] / 8);
         if (gustAt > 0) {
@@ -334,7 +334,7 @@
       if (flashes.length > 6) flashes.shift();
     }
     function liveBranches(now) {
-      var sp = Math.sqrt(ptr.vx * ptr.vx + ptr.vy * ptr.vy), push = Math.min(sp, 40) * 0.04;
+      var sp = Math.sqrt(ptr.vx * ptr.vx + ptr.vy * ptr.vy), push = Math.min(sp, 30) * 0.015;
       for (var i = 0; i < runs.length; i++) {
         var s = runs[i];
         if (s.p) { s.sx = s.p.ex; s.sy = s.p.ey; } else { s.sx = bx[s.a] + ox[s.a]; s.sy = by[s.a] + oy[s.a]; }
