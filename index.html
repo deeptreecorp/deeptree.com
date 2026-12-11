@@ -82,10 +82,11 @@
     // roots are already there, and a gust of wind sweeps through them.
     var seed, returning = false;
     try {
-      seed = +localStorage.getItem('dt-roots');
-      returning = seed > 0;
-      if (!returning) { seed = 1 + Math.floor(Math.random() * 2147483646); localStorage.setItem('dt-roots', seed); }
-    } catch (err) { seed = 1 + Math.floor(Math.random() * 2147483646); }
+      returning = !!localStorage.getItem('dt-roots');
+      if (!returning) localStorage.setItem('dt-roots', '1');
+    } catch (err) {}
+    // A new tree every visit; the seed only keeps it the same across resizes.
+    seed = 1 + Math.floor(Math.random() * 2147483646);
     var rnd;
     function rng(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; var t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
     var gustAt = -1, firstGrow = true, gdx = 1, gdy = 0, gustFrom = 0, gustTo = 0, gustPower = 1, nextGust = 0;
@@ -111,25 +112,29 @@
         L.bx.push(px); L.by.push(py); L.par.push(p); L.dep.push(d); L.tt.push(t); L.du.push(dur); L.leaf.push(isLeaf);
         return L.bx.length - 1;
       }
-      var len = Math.min(H * 0.155, W * 0.24), oy0 = H * 0.3 + 18;
-      var sx = Math.max(1, Math.min(1.7, W / H * 0.95)); // spread wider on wide screens
+      // Each tree gets its own character: how wide, how bushy, how it wanders.
+      var P = { wide: 0.85 + rnd() * 0.5, one: 0.2 + rnd() * 0.35, three: 0.05 + rnd() * 0.15, fan: 0.25 + rnd() * 0.2,
+        pull: 0.68 + rnd() * 0.22, decay: 0.8 + rnd() * 0.08, wander: 0.3 + rnd() * 0.45, roots: rnd() < 0.5 ? 3 : rnd() < 0.5 ? 2 : 4 };
+      // Big enough to run off the page, so the far reaches fade into the dark.
+      var len = Math.min(H * 0.21, W * 0.3), oy0 = H * 0.3 + 18;
+      var sx = Math.max(1, Math.min(1.7, W / H * 0.95)) * P.wide; // spread wider on wide screens
       var root = node(W / 2, oy0, -1, 0, 0, 0, 0);
       (function branch(from, px, py, a, l, d, t) {
         // Roots wander: each run is two jittered steps, so lines bend.
         var mx = px + Math.cos(a) * l * 0.5 * sx, my = py + Math.sin(a) * l * 0.5;
-        var a2 = a + (rnd() - 0.5) * 0.5;
+        var a2 = a + (rnd() - 0.5) * P.wander;
         var nx = mx + Math.cos(a2) * l * 0.5 * sx, ny = my + Math.sin(a2) * l * 0.5;
-        var dur = 300 + l * 7, end = d >= 8 || l < 4;
+        var dur = 300 + l * 5, end = d >= 11 || l < 3.5 || ny > H * 1.15 || nx < -W * 0.15 || nx > W * 1.15;
         var m = node(mx, my, from, d, t, dur / 2, 0);
         var e = node(nx, ny, m, d, t + dur / 2, dur / 2, end ? 1 : 0);
         if (end) return;
-        var r = rnd(), n = d < 1 ? 3 : (d > 2 && r < 0.4 ? 1 : r > 0.9 ? 3 : 2);
+        var r = rnd(), n = d < 1 ? P.roots : (d > 2 && r < P.one ? 1 : r > 1 - P.three ? 3 : 2);
         for (var i = 0; i < n; i++) {
-          var spread = 0.35 + rnd() * 0.35 + (d < 2 ? 0.35 : 0);
+          var spread = P.fan + rnd() * 0.35 + (d < 2 ? 0.35 : 0);
           var na = a2 + (i - (n - 1) / 2) * spread + (rnd() - 0.5) * 0.35;
           // Pull wandering roots back toward down so none climb upward.
-          na = Math.PI / 2 + (na - Math.PI / 2) * (d < 2 ? 1 : 0.78);
-          branch(e, nx, ny, na, l * (0.8 + rnd() * 0.12), d + 1, t + dur * 0.9);
+          na = Math.PI / 2 + (na - Math.PI / 2) * (d < 2 ? 1 : P.pull);
+          branch(e, nx, ny, na, l * (P.decay + rnd() * 0.1), d + 1, t + dur * 0.9);
         }
       })(root, W / 2, oy0, Math.PI / 2, len * 0.6, 0, 0);
       N = L.bx.length;
@@ -141,7 +146,11 @@
       for (var i = 0; i < N; i++) { ph[i] = Math.random() * 6.28; kids.push([]); if (par[i] >= 0) kids[par[i]].push(i); }
       pulses = []; runs = []; flashes = []; glow = new Float32Array(N); t0 = performance.now();
       tips = []; for (var j = 0; j < N; j++) if (leaf[j]) tips.push(j);
-      lenAt = Math.min(H * 0.155, W * 0.24) * 0.6 * Math.pow(0.86, 8);
+      var sum = 0; for (var q = 0; q < tips.length; q++) { var tp = tips[q], pq = par[par[tp]]; sum += Math.hypot(bx[tp] - bx[pq], by[tp] - by[pq]); }
+      lenAt = Math.max(14, Math.min(40, sum / (tips.length || 1)));
+      // Live runs only start from tips that are on screen.
+      tips = tips.filter(function (j) { return bx[j] > 60 && bx[j] < W - 60 && by[j] > 0 && by[j] < H * 0.78; });
+      if (!tips.length) for (var q2 = 0; q2 < N; q2++) if (leaf[q2]) tips.push(q2);
       // Regrowing after a resize shouldn't replay the entrance either.
       if (returning || !firstGrow) t0 -= 60000;
       if (returning && firstGrow) launchGust(t0 + 60000 + 150, 1);
@@ -153,7 +162,7 @@
     // near the top ripples down through everything below it.
     var R = 110;
     function physics(now) {
-      var sp = Math.sqrt(ptr.vx * ptr.vx + ptr.vy * ptr.vy), push = Math.min(sp, 30) * 0.015;
+      var sp = Math.sqrt(ptr.vx * ptr.vx + ptr.vy * ptr.vy), push = Math.min(sp, 30) * 0.007;
       for (var i = 1; i < N; i++) {
         var flex = Math.min(1, dep[i] / 8);
         if (gustAt > 0) {
@@ -245,6 +254,7 @@
       var pa = par[leafAt], ang = Math.atan2(by[leafAt] - by[pa], bx[leafAt] - bx[pa]);
       sprout(null, leafAt, ang + (Math.random() - 0.5) * 0.6, 0, now + dist[leafAt] / SPEED);
     }
+    function runRoot(s) { while (s.p) s = s.p; return s; }
     function liveCount() { var n = 0; for (var i = 0; i < runs.length; i++) if (!runs[i].p && !runs[i].dead) n++; return n; }
     // Pruning: now and then a whole sub-branch is cut. It goes from the ends
     // up: each piece flashes amber, then fades out through red.
@@ -334,7 +344,7 @@
       if (flashes.length > 6) flashes.shift();
     }
     function liveBranches(now) {
-      var sp = Math.sqrt(ptr.vx * ptr.vx + ptr.vy * ptr.vy), push = Math.min(sp, 30) * 0.015;
+      var sp = Math.sqrt(ptr.vx * ptr.vx + ptr.vy * ptr.vy), push = Math.min(sp, 30) * 0.007;
       for (var i = 0; i < runs.length; i++) {
         var s = runs[i];
         if (s.p) { s.sx = s.p.ex; s.sy = s.p.ey; } else { s.sx = bx[s.a] + ox[s.a]; s.sy = by[s.a] + oy[s.a]; }
@@ -354,19 +364,19 @@
         s.ex = s.sx + (Math.cos(s.ang) * s.len + s.lx) * k; s.ey = s.sy + (Math.sin(s.ang) * s.len + s.ly) * k;
         if (k <= 0) continue;
         var ps = s.dead ? now - s.dead : -1, fade = ps < 350 ? 1 : Math.max(0, 1 - (ps - 350) / (PRUNE - 350));
-        x.strokeStyle = 'rgba(160,190,230,' + Math.max(0.06, 0.55 - (9 + s.lvl) * 0.045) * fade + ')';
-        x.lineWidth = 0.4;
+        x.strokeStyle = 'rgba(140,160,185,' + Math.max(0.035, 0.36 - (dep[runRoot(s).a] + 1 + s.lvl) * 0.032) * fade + ')';
+        x.lineWidth = Math.max(0.4, 1.5 - (dep[runRoot(s).a] + 1 + s.lvl) * 0.14);
         x.beginPath(); x.moveTo(s.sx, s.sy); x.lineTo(s.ex, s.ey); x.stroke();
         // New growth is lit while it spreads and cools off after; a flash lights it again.
         var hl = Math.max(k < 1 ? 1 : Math.max(0, 1 - (now - s.born - s.dur) / 1100), now < s.fl ? 0 : Math.max(0, 1 - (now - s.fl) / 1000));
         if (ps >= 0) {
           // Being pruned: a brief amber flash, then it cools to red as it fades.
           var pa = ps < 350 ? 1 : fade * 0.75, rr = ps < 350 ? 255 : 255 - (1 - fade) * 40, gg = ps < 350 ? 200 : 90 + fade * 90;
-          x.strokeStyle = 'rgba(' + (rr | 0) + ',' + (gg | 0) + ',80,' + pa + ')';
+          x.strokeStyle = 'rgba(' + (rr | 0) + ',' + (gg | 0) + ',90,' + pa * 0.5 + ')';
           x.lineWidth = Math.max(1, 2 - s.lvl * 0.15);
           x.beginPath(); x.moveTo(s.sx, s.sy); x.lineTo(s.ex, s.ey); x.stroke();
         } else if (hl > 0.01) {
-          x.strokeStyle = 'rgba(190,255,215,' + hl * hl * 0.8 * fade + ')';
+          x.strokeStyle = 'rgba(165,210,185,' + hl * hl * 0.38 * fade + ')';
           x.lineWidth = Math.max(0.9, 1.8 - s.lvl * 0.15);
           x.beginPath(); x.moveTo(s.sx, s.sy); x.lineTo(s.ex, s.ey); x.stroke();
         }
@@ -374,9 +384,9 @@
         if (!s.kids && k >= 1 && ps < 0) {
           var age = now - s.born - s.dur, flash = Math.max(0, 1 - age / 900, now < s.fl ? 0 : 1 - (now - s.fl) / 1200);
           var a = ((0.35 + 0.65 * (0.5 + 0.5 * Math.sin(now / 900 + s.ph))) * 0.22 + flash * 0.8) * fade, rad = 1.1 + flash * 1.8;
-          x.fillStyle = 'rgba(95,211,141,' + Math.min(1, a) * 0.22 + ')';
+          x.fillStyle = 'rgba(115,175,145,' + Math.min(1, a) * 0.1 + ')';
           x.beginPath(); x.arc(s.ex, s.ey, rad * 2.2, 0, 6.29); x.fill();
-          x.fillStyle = 'rgba(120,230,160,' + Math.min(1, a) + ')';
+          x.fillStyle = 'rgba(130,190,160,' + Math.min(1, a) * 0.55 + ')';
           x.beginPath(); x.arc(s.ex, s.ey, rad, 0, 6.29); x.fill();
         }
       }
@@ -413,17 +423,31 @@
           for (var fi2 = 0; fi2 < F.set.length; fi2++) if (glow[F.set[fi2]] < fa) glow[F.set[fi2]] = fa;
         }
       }
+      // The roots themselves: one path per depth, since each depth shares a look.
+      for (var dd = 0; dd <= 11; dd++) {
+        x.beginPath();
+        for (var i0 = 1; i0 < N; i0++) {
+          if (dep[i0] !== dd) continue;
+          var k0 = (t - tt[i0]) / du[i0];
+          if (k0 <= 0) continue;
+          if (k0 > 1) k0 = 1;
+          var p0 = par[i0], xa = bx[p0] + ox[p0], ya = by[p0] + oy[p0];
+          x.moveTo(xa, ya); x.lineTo(xa + (bx[i0] + ox[i0] - xa) * k0, ya + (by[i0] + oy[i0] - ya) * k0);
+        }
+        x.strokeStyle = 'rgba(140,160,185,' + Math.max(0.035, 0.36 - dd * 0.032) + ')';
+        x.lineWidth = Math.max(0.4, 1.5 - dd * 0.14);
+        x.stroke();
+      }
+      // Light on top: flashes and pulses.
       for (var i = 1; i < N; i++) {
+        if (glow[i] <= 0.01 && !pulses.length) continue;
         var k = (t - tt[i]) / du[i];
         if (k <= 0) continue;
         if (k > 1) k = 1;
         var p = par[i], x0 = bx[p] + ox[p], y0 = by[p] + oy[p];
         var x1 = x0 + (bx[i] + ox[i] - x0) * k, y1 = y0 + (by[i] + oy[i] - y0) * k;
-        x.strokeStyle = 'rgba(160,190,230,' + Math.max(0.06, 0.55 - dep[i] * 0.045) + ')';
-        x.lineWidth = Math.max(0.4, 1.8 - dep[i] * 0.2);
-        x.beginPath(); x.moveTo(x0, y0); x.lineTo(x1, y1); x.stroke();
         if (glow[i] > 0.01) {
-          x.strokeStyle = 'rgba(170,240,200,' + glow[i] * 0.7 + ')';
+          x.strokeStyle = 'rgba(150,200,175,' + glow[i] * 0.32 + ')';
           x.lineWidth = Math.max(0.8, 2 - dep[i] * 0.15);
           x.beginPath(); x.moveTo(x0, y0); x.lineTo(x1, y1); x.stroke();
         }
@@ -432,13 +456,15 @@
           if (di < 0) continue;
           var g = 1 - ((now - P.s) * SPEED - di) / TRAIL;
           if (g <= 0 || g > 1.15) continue;
-          x.strokeStyle = 'rgba(120,230,160,' + Math.min(1, g) * 0.85 + ')';
+          x.strokeStyle = 'rgba(130,195,160,' + Math.min(1, g) * 0.4 + ')';
           x.lineWidth = Math.max(0.8, 2.2 - dep[i] * 0.15);
           x.beginPath(); x.moveTo(x0, y0); x.lineTo(x1, y1); x.stroke();
         }
       }
       for (var j = 0; j < N; j++) {
         if (!leaf[j]) continue;
+        // Only some tips twinkle, or the thousands of them blur into a band.
+        if (j % 3 && glow[j] <= 0.01 && !pulses.length) continue;
         var age = t - tt[j] - du[j];
         if (age <= 0) continue;
         var a = Math.max(Math.min(1, age / 800) * (0.35 + 0.65 * (0.5 + 0.5 * Math.sin(now / 900 + ph[j]))) * 0.22, glow[j]), rad = 1 + glow[j];
@@ -448,7 +474,7 @@
           var since = (now - P2.s) * SPEED - dj;
           if (since > 0 && since < 900) { var h = 1 - since / 900; a = Math.max(a, h); rad = 1 + h * 1.5; }
         }
-        x.fillStyle = 'rgba(95,211,141,' + a + ')';
+        x.fillStyle = 'rgba(115,175,145,' + a * 0.6 + ')';
         x.beginPath(); x.arc(bx[j] + ox[j], by[j] + oy[j], rad, 0, 6.29); x.fill();
       }
       if (!still) {
