@@ -157,12 +157,28 @@
       firstGrow = false;
     }
 
-    // Shake: the pointer pushes nearby joints and springs pull them home.
-    // Joints are linked: each one trails its parent's movement, so a push
-    // near the top ripples down through everything below it.
-    var R = 110;
+    // Moving the pointer stirs up a breeze: it builds slowly from the pointer's
+    // motion, drifts after it, and washes over a wide area of the tree with a
+    // soft falloff, then dies away. Springs pull every joint home. Joints are
+    // linked, so motion near the top ripples down through everything below.
+    var bz = { x: 0, y: 0, vx: 0, vy: 0, on: false }, BR = 420;
+    function breeze() {
+      if (ptr.on) {
+        if (!bz.on) { bz.x = ptr.x; bz.y = ptr.y; bz.on = true; }
+        bz.x += (ptr.x - bz.x) * 0.04; bz.y += (ptr.y - bz.y) * 0.04;
+        bz.vx += (ptr.vx - bz.vx) * 0.03; bz.vy += (ptr.vy - bz.vy) * 0.03;
+      }
+      bz.vx *= 0.985; bz.vy *= 0.985;
+      var m = Math.hypot(bz.vx, bz.vy);
+      if (m > 14) { bz.vx *= 14 / m; bz.vy *= 14 / m; }
+      return m;
+    }
+    function breezeAt(px, py) {
+      var dx = px - bz.x, dy = py - bz.y;
+      return Math.exp(-(dx * dx + dy * dy) / (2 * BR * BR)) * 0.0035;
+    }
     function physics(now) {
-      var sp = Math.sqrt(ptr.vx * ptr.vx + ptr.vy * ptr.vy), push = Math.min(sp, 30) * 0.007;
+      var push = breeze() > 0.2;
       for (var i = 1; i < N; i++) {
         var flex = Math.min(1, dep[i] / 8);
         if (gustAt > 0) {
@@ -178,14 +194,9 @@
         }
         // The finest ends never quite settle.
         vx[i] += Math.sin(now * 0.004 + ph[i]) * 0.004 * flex;
-        if (push > 0.01) {
-          var dx = bx[i] + ox[i] - ptr.x, dy = by[i] + oy[i] - ptr.y, d2 = dx * dx + dy * dy;
-          if (d2 < R * R) {
-            // The pointer acts as a breath of wind: it carries roots along its path.
-            var d = Math.sqrt(d2) || 1, f = (1 - d / R); f *= f * push * Math.min(1, dep[i] / 2 + 0.3);
-            vx[i] += (ptr.vx / (sp || 1) * 0.8 + dx / d * 0.2) * f;
-            vy[i] += (ptr.vy / (sp || 1) * 0.8 + dy / d * 0.2) * f;
-          }
+        if (push) {
+          var f = breezeAt(bx[i], by[i]) * (0.2 + flex);
+          vx[i] += bz.vx * f; vy[i] += bz.vy * f;
         }
         // Soft spring, heavy damping: drifts back instead of snapping.
         vx[i] = (vx[i] - lx[i] * 0.03) * 0.93; vy[i] = (vy[i] - ly[i] * 0.03) * 0.93;
@@ -344,7 +355,7 @@
       if (flashes.length > 6) flashes.shift();
     }
     function liveBranches(now) {
-      var sp = Math.sqrt(ptr.vx * ptr.vx + ptr.vy * ptr.vy), push = Math.min(sp, 30) * 0.007;
+      var push = Math.hypot(bz.vx, bz.vy) > 0.2;
       for (var i = 0; i < runs.length; i++) {
         var s = runs[i];
         if (s.p) { s.sx = s.p.ex; s.sy = s.p.ey; } else { s.sx = bx[s.a] + ox[s.a]; s.sy = by[s.a] + oy[s.a]; }
@@ -354,10 +365,7 @@
             if (g > -3 && g < 3) { var gf = Math.exp(-g * g) * 0.08 * gustPower; s.vx += gf * gdx; s.vy += gf * gdy; }
           }
           s.vx += Math.sin(now * 0.004 + s.ph) * 0.004;
-          if (push > 0.01) {
-            var dx = s.ex - ptr.x, dy = s.ey - ptr.y, d2 = dx * dx + dy * dy;
-            if (d2 < R * R) { var dd = Math.sqrt(d2) || 1, f = (1 - dd / R); f *= f * push; s.vx += (ptr.vx / (sp || 1) * 0.8 + dx / dd * 0.2) * f; s.vy += (ptr.vy / (sp || 1) * 0.8 + dy / dd * 0.2) * f; }
-          }
+          if (push) { var f = breezeAt(s.ex, s.ey) * 1.2; s.vx += bz.vx * f; s.vy += bz.vy * f; }
           s.vx = (s.vx - s.lx * 0.03) * 0.93; s.vy = (s.vy - s.ly * 0.03) * 0.93; s.lx += s.vx; s.ly += s.vy;
         }
         var k = Math.max(0, Math.min(1, (now - s.born) / s.dur)); k = 1 - (1 - k) * (1 - k);
