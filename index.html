@@ -53,11 +53,14 @@
     .info, .contact { z-index: 2; }
     @media (max-width: 520px) { .veil.low { height: 190px; background: linear-gradient(rgba(5,6,7,0), #050607 45%); } }
     .why {
-      position: absolute; left: 50%; top: 135vh; transform: translateX(-50%); width: min(34em, calc(100% - 48px));
-      margin: 0; color: #9aa1ab; font: 400 17px/1.75 "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+      position: absolute; left: 50%; top: 135vh; transform: translateX(-50%); width: min(29em, calc(100% - 48px));
+      margin: 0; color: #9aa1ab; font: 400 18px/1.65 "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
       text-shadow: 0 0 8px #050607, 0 0 16px #050607, 0 0 28px #050607;
       opacity: 0; transform: translate(-50%, 16px); transition: opacity 1.6s ease, transform 1.6s ease;
     }
+    .why p { margin: 0; text-align: justify; text-wrap: pretty; }
+    @media (max-width: 640px) { .why p { text-align: left; } }
+    .why p + p { margin-top: 1.1em; }
     .why.shown { opacity: 1; transform: translate(-50%, 0); }
     .why a { color: #c9ced5; border-bottom: 1px solid #3a4048; }
     .why a:hover { color: #e8ecf1; }
@@ -82,7 +85,7 @@
   <div class="veil" id="veil"></div>
   <div class="veil low"></div>
   <h1 class="mark" id="mark">deeptree</h1>
-  <p class="why" id="why">We believe in a future where swarms of persistent, goal-directed agents enable humanity to achieve stunning breakthroughs in science, engineering, arts, and culture. Long-horizon agents will dramatically accelerate efforts in every field where they can be deployed. Our mission is to provide the world's most secure, scalable, and durable platform for hosting these agents. If that's interesting to you, please get in touch at <a href="mailto:team@deeptree.com">team@deeptree.com</a>.</p>
+  <div class="why" id="why"><p>We believe in a future where swarms of persistent, goal-directed agents enable humanity to achieve stunning breakthroughs in science, engineering, arts, and culture. Long-horizon agents will dramatically accelerate efforts in every field where they can be deployed. Our mission is to provide the world’s most secure, scalable, and durable platform to build and operate these agents.</p><p>If that’s interesting to you, please get in touch at <a href="mailto:team@deeptree.com">team@deeptree.com</a>.</p></div>
   <div class="info">
   <p class="status"><span class="dot"></span><span id="s">agents at work</span><span class="sep" id="sep"></span><span id="r"></span><span class="caret">_</span></p>
   </div>
