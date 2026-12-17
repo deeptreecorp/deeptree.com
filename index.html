@@ -52,18 +52,23 @@
     .veil.low { top: auto; bottom: 0; height: 110px; opacity: 1; background: linear-gradient(rgba(5,6,7,0), #050607 60%); }
     .info, .contact { z-index: 2; }
     @media (max-width: 520px) { .veil.low { height: 190px; background: linear-gradient(rgba(5,6,7,0), #050607 45%); } }
+    @font-face { font-family: "Cormorant Garamond"; font-style: normal; font-weight: 500; font-display: block;
+      src: url(fonts/cormorant-garamond-500.woff2) format("woff2"); }
+    /* Set like an inscription: centred, every line placed by hand, and the
+       type scaled down on narrow screens so no line ever rewraps. */
     .why {
-      position: absolute; left: 50%; top: 135vh; transform: translateX(-50%); width: min(29em, calc(100% - 48px));
-      margin: 0; color: #9aa1ab; font: 400 18px/1.65 "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+      position: absolute; left: 0; right: 0; top: 135vh; margin: 0; text-align: center;
+      color: #a3aab3; font: 500 min(26px, calc((100vw - 32px) / 21.6))/1.62 "Cormorant Garamond", "Iowan Old Style", Georgia, serif;
+      letter-spacing: 0.012em; font-feature-settings: "kern", "liga", "onum";
       text-shadow: 0 0 8px #050607, 0 0 16px #050607, 0 0 28px #050607;
-      opacity: 0; transform: translate(-50%, 16px); transition: opacity 1.6s ease, transform 1.6s ease;
+      opacity: 0; transform: translateY(16px); transition: opacity 1.6s ease, transform 1.6s ease;
     }
-    .why p { margin: 0; text-wrap: pretty; }
-    .why p + p { margin-top: 1.1em; }
-    .why.shown { opacity: 1; transform: translate(-50%, 0); }
+    .why p { margin: 0; }
+    .why p + p { margin-top: 1.05em; }
+    .why span { display: block; white-space: nowrap; }
+    .why.shown { opacity: 1; transform: none; }
     .why a { color: #c9ced5; border-bottom: 1px solid #3a4048; }
     .why a:hover { color: #e8ecf1; }
-    @media (max-width: 520px) { .why { font-size: 16px; } }
     .back .mark, .back .status, .back .contact { animation-duration: .8s; animation-delay: 0s; }
     @media (prefers-reduced-motion: reduce) {
       .mark, .status, .contact { animation: none; opacity: 1; }
@@ -84,7 +89,12 @@
   <div class="veil" id="veil"></div>
   <div class="veil low"></div>
   <h1 class="mark" id="mark">deeptree</h1>
-  <div class="why" id="why"><p>We believe in a future where swarms of persistent, goal-directed agents enable humanity to achieve stunning breakthroughs in science, engineering, arts, and culture. Long-horizon agents will dramatically accelerate efforts in every field where they can be deployed. Our mission is to provide the world’s most secure, scalable, and durable platform to build and operate these agents.</p><p>If that sounds interesting to you, get in touch: <a href="mailto:team@deeptree.com">team@deeptree.com</a></p></div>
+  <div class="why" id="why">
+    <p><span>We believe in a future where teams</span><span>of persistent, goal-directed agents</span><span>enable humanity to achieve stunning breakthroughs</span><span>in science, engineering, arts, and culture.</span></p>
+    <p><span>Long-horizon agents will dramatically accelerate</span><span>efforts in every field where they can be deployed.</span></p>
+    <p><span>Our mission is to provide the world’s most</span><span>secure, scalable, and durable platform</span><span>to build and operate these agents.</span></p>
+    <p><span>If that sounds interesting to you, get in touch:</span><span><a href="mailto:team@deeptree.com">team@deeptree.com</a></span></p>
+  </div>
   <div class="info">
   <p class="status"><span class="dot"></span><span id="s">agents at work</span><span class="sep" id="sep"></span><span id="r"></span><span class="caret">_</span></p>
   </div>
