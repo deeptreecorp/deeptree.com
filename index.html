@@ -8,12 +8,14 @@
   <meta name="theme-color" content="#050607">
   <link rel="icon" href="logo.png">
   <style>
-    html, body { margin: 0; height: 100%; background: #050607; overflow: hidden; }
+    html, body { margin: 0; background: #050607; overflow-x: hidden; }
+    body { min-height: 100%; }
     body { color: #8a9099; font: 12px/1.6 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
-    canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; }
-    body { -webkit-tap-highlight-color: transparent; touch-action: none; }
+    canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
+    body { -webkit-tap-highlight-color: transparent; touch-action: pan-y; }
     .mark {
-      position: fixed; left: 50%; top: 30%; transform: translate(-50%, -50%);
+      position: fixed; left: 50%; top: 30vh; transform: translate(-50%, -50%); z-index: 2;
+      text-shadow: 0 0 10px #050607, 0 0 20px #050607;
       margin: 0; color: #d9dee5; font: 400 22px/1 "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
       letter-spacing: -0.01em; font-style: italic;
       opacity: 0; animation: in 2s ease 0.3s forwards;
@@ -44,9 +46,26 @@
       .contact { left: 0; right: 0; text-align: center; }
       .info { left: 12px; right: 12px; bottom: 44px; text-align: center; }
     }
+    /* Behind the name once it's pinned, so text scrolling up slips under it. */
+    .veil { position: fixed; left: 0; right: 0; top: 0; height: 96px; z-index: 1; pointer-events: none;
+      background: linear-gradient(#050607 45%, rgba(5,6,7,0)); opacity: 0; }
+    .veil.low { top: auto; bottom: 0; height: 110px; opacity: 1; background: linear-gradient(rgba(5,6,7,0), #050607 60%); }
+    .info, .contact { z-index: 2; }
+    @media (max-width: 520px) { .veil.low { height: 190px; background: linear-gradient(rgba(5,6,7,0), #050607 45%); } }
+    .why {
+      position: absolute; left: 50%; top: 135vh; transform: translateX(-50%); width: min(34em, calc(100% - 48px));
+      margin: 0; color: #9aa1ab; font: 400 17px/1.75 "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+      text-shadow: 0 0 8px #050607, 0 0 16px #050607, 0 0 28px #050607;
+      opacity: 0; transform: translate(-50%, 16px); transition: opacity 1.6s ease, transform 1.6s ease;
+    }
+    .why.shown { opacity: 1; transform: translate(-50%, 0); }
+    .why a { color: #c9ced5; border-bottom: 1px solid #3a4048; }
+    .why a:hover { color: #e8ecf1; }
+    @media (max-width: 520px) { .why { font-size: 16px; } }
     .back .mark, .back .status, .back .contact { animation-duration: .8s; animation-delay: 0s; }
     @media (prefers-reduced-motion: reduce) {
       .mark, .status, .contact { animation: none; opacity: 1; }
+      .why { transition: none; }
       .status .dot, .caret { animation: none; }
     }
   </style>
@@ -60,7 +79,10 @@
 </head>
 <body>
   <canvas id="c" aria-hidden="true"></canvas>
-  <h1 class="mark">deeptree</h1>
+  <div class="veil" id="veil"></div>
+  <div class="veil low"></div>
+  <h1 class="mark" id="mark">deeptree</h1>
+  <p class="why" id="why">We believe in a future where swarms of persistent, goal-directed agents enable humanity to achieve stunning breakthroughs in science, engineering, arts, and culture. Long-horizon agents will dramatically accelerate efforts in every field where they can be deployed. Our mission is to provide the world's most secure, scalable, and durable platform for hosting these agents. If that's interesting to you, please get in touch at <a href="mailto:team@deeptree.com">team@deeptree.com</a>.</p>
   <div class="info">
   <p class="status"><span class="dot"></span><span id="s">agents at work</span><span class="sep" id="sep"></span><span id="r"></span><span class="caret">_</span></p>
   </div>
@@ -71,7 +93,8 @@
     // A passing cursor or finger shakes them; a tap sends light down from that point.
     var c = document.getElementById('c'), x = c.getContext('2d');
     var still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    var dpr = Math.min(devicePixelRatio || 1, 2), W, H, N, t0;
+    var dpr = Math.min(devicePixelRatio || 1, 2), W, H, N, t0, WH, sy = 0;
+    var mark = document.getElementById('mark'), why = document.getElementById('why'), veil = document.getElementById('veil');
     // One entry per node; a node with a parent draws the segment from it.
     var bx, by, ox, oy, lx, ly, ix, iy, vx, vy, par, dep, tt, du, leaf, ph, kids;
     var ptr = { x: -1e4, y: -1e4, vx: 0, vy: 0, on: false }, pulses = [];
@@ -89,7 +112,7 @@
     seed = 1 + Math.floor(Math.random() * 2147483646);
     var rnd;
     function rng(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; var t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
-    var gustAt = -1, firstGrow = true, gdx = 1, gdy = 0, gustFrom = 0, gustTo = 0, gustPower = 1, nextGust = 0;
+    var gcy = 0, gustAt = -1, firstGrow = true, gdx = 1, gdy = 0, gustFrom = 0, gustTo = 0, gustPower = 1, nextGust = 0;
 
     // A broad front of wind from a random direction. It starts just outside
     // the roots on the upwind side, so it arrives right away.
@@ -97,7 +120,9 @@
       var th = Math.random() * Math.PI * 2;
       gdx = Math.cos(th); gdy = Math.sin(th);
       var lo = 1e9, hi = -1e9;
-      for (var k = 0; k < N; k++) { var pr = (bx[k] - W / 2) * gdx + (by[k] - H / 2) * gdy; if (pr < lo) lo = pr; if (pr > hi) hi = pr; }
+      gcy = sy + H / 2;
+      for (var k = 0; k < N; k++) { if (by[k] < sy - H * 0.3 || by[k] > sy + H * 1.3) continue; var pr = (bx[k] - W / 2) * gdx + (by[k] - gcy) * gdy; if (pr < lo) lo = pr; if (pr > hi) hi = pr; }
+      if (lo > hi) { lo = -W; hi = W; }
       gustFrom = lo - 300; gustTo = hi + 900; gustAt = at; gustPower = power;
       // The next one comes along some time after this one has passed.
       nextGust = at + (gustTo - gustFrom) / 0.32 + 4000 + Math.random() * 12000;
@@ -106,7 +131,12 @@
     function grow() {
       rnd = rng(seed);
       W = innerWidth; H = innerHeight;
-      c.width = W * dpr; c.height = H * dpr; x.setTransform(dpr, 0, 0, dpr, 0, 0);
+      // The page is taller than the window: scrolling follows the roots down
+      // until they fade out, past a short paragraph.
+      WH = Math.round(H * 2.35);
+      document.body.style.height = WH + 'px';
+      why.style.top = Math.round(H * 1.3) + 'px';
+      c.width = W * dpr; c.height = H * dpr;
       var L = { bx: [], by: [], par: [], dep: [], tt: [], du: [], leaf: [] };
       function node(px, py, p, d, t, dur, isLeaf) {
         L.bx.push(px); L.by.push(py); L.par.push(p); L.dep.push(d); L.tt.push(t); L.du.push(dur); L.leaf.push(isLeaf);
@@ -119,22 +149,27 @@
       var len = Math.min(H * 0.21, W * 0.3), oy0 = H * 0.3 + 18;
       var sx = Math.max(1, Math.min(1.7, W / H * 0.95)) * P.wide; // spread wider on wide screens
       var root = node(W / 2, oy0, -1, 0, 0, 0, 0);
+      function leafEnd(k) { L.leaf[k] = 1; }
       (function branch(from, px, py, a, l, d, t) {
         // Roots wander: each run is two jittered steps, so lines bend.
         var mx = px + Math.cos(a) * l * 0.5 * sx, my = py + Math.sin(a) * l * 0.5;
         var a2 = a + (rnd() - 0.5) * P.wander;
         var nx = mx + Math.cos(a2) * l * 0.5 * sx, ny = my + Math.sin(a2) * l * 0.5;
-        var dur = 300 + l * 5, end = d >= 11 || l < 3.5 || ny > H * 1.15 || nx < -W * 0.15 || nx > W * 1.15;
+        var dur = 300 + l * 5, end = d >= 40 || l < 3.5 || ny > WH * 0.97 || nx < -W * 0.15 || nx > W * 1.15;
         var m = node(mx, my, from, d, t, dur / 2, 0);
         var e = node(nx, ny, m, d, t + dur / 2, dur / 2, end ? 1 : 0);
         if (end) return;
         var r = rnd(), n = d < 1 ? P.roots : (d > 2 && r < P.one ? 1 : r > 1 - P.three ? 3 : 2);
+        // Further down, below the first screen, the roots stop bushing out:
+        // most carry on alone, some fork, some end, and they keep reaching.
+        if (d >= 9) n = r < 0.11 ? 0 : r < 0.93 ? 1 : 2;
+        if (!n) { leafEnd(e); return; }
         for (var i = 0; i < n; i++) {
           var spread = P.fan + rnd() * 0.35 + (d < 2 ? 0.35 : 0);
           var na = a2 + (i - (n - 1) / 2) * spread + (rnd() - 0.5) * 0.35;
           // Pull wandering roots back toward down so none climb upward.
           na = Math.PI / 2 + (na - Math.PI / 2) * (d < 2 ? 1 : P.pull);
-          branch(e, nx, ny, na, l * (P.decay + rnd() * 0.1), d + 1, t + dur * 0.9);
+          branch(e, nx, ny, na, Math.max(d >= 8 ? H * (0.035 + rnd() * 0.035) : 0, l * (P.decay + rnd() * 0.1)), d + 1, t + dur * 0.9);
         }
       })(root, W / 2, oy0, Math.PI / 2, len * 0.6, 0, 0);
       N = L.bx.length;
@@ -149,7 +184,7 @@
       var sum = 0; for (var q = 0; q < tips.length; q++) { var tp = tips[q], pq = par[par[tp]]; sum += Math.hypot(bx[tp] - bx[pq], by[tp] - by[pq]); }
       lenAt = Math.max(14, Math.min(40, sum / (tips.length || 1)));
       // Live runs only start from tips that are on screen.
-      tips = tips.filter(function (j) { return bx[j] > 60 && bx[j] < W - 60 && by[j] > 0 && by[j] < H * 0.78; });
+      tips = tips.filter(function (j) { return bx[j] > 60 && bx[j] < W - 60 && by[j] > H * 0.35 && by[j] < WH * 0.85; });
       if (!tips.length) for (var q2 = 0; q2 < N; q2++) if (leaf[q2]) tips.push(q2);
       // Regrowing after a resize shouldn't replay the entrance either.
       if (returning || !firstGrow) t0 -= 60000;
@@ -164,8 +199,8 @@
     var bz = { x: 0, y: 0, vx: 0, vy: 0, on: false }, BR = 420;
     function breeze() {
       if (ptr.on) {
-        if (!bz.on) { bz.x = ptr.x; bz.y = ptr.y; bz.on = true; }
-        bz.x += (ptr.x - bz.x) * 0.04; bz.y += (ptr.y - bz.y) * 0.04;
+        if (!bz.on) { bz.x = ptr.x; bz.y = ptr.y + sy; bz.on = true; }
+        bz.x += (ptr.x - bz.x) * 0.04; bz.y += (ptr.y + sy - bz.y) * 0.04;
         bz.vx += (ptr.vx - bz.vx) * 0.03; bz.vy += (ptr.vy - bz.vy) * 0.03;
       }
       bz.vx *= 0.985; bz.vy *= 0.985;
@@ -186,7 +221,7 @@
           // and gentle per frame but long in contact, so it bends the roots far
           // without whipping them.
           var front = gustFrom + (now - gustAt) * 0.32;
-          var g = ((bx[i] - W / 2) * gdx + (by[i] - H / 2) * gdy - front) / 340;
+          var g = ((bx[i] - W / 2) * gdx + (by[i] - gcy) * gdy - front) / 340;
           if (g > -3 && g < 3) {
             var gf = Math.exp(-g * g) * 0.08 * gustPower * (0.2 + flex);
             vx[i] += gf * gdx; vy[i] += gf * gdy;
@@ -249,9 +284,11 @@
     }
     function startRun(now) {
       // Spread runs out: of a few random tips, take the one farthest from the others.
-      var leafAt = -1, far = -1;
+      // Prefer tips that are in view, so runs show up where you're looking.
+      var leafAt = -1, far = -1, seen = tips.filter(function (j) { return by[j] > sy + 40 && by[j] < sy + H * 0.85; });
+      if (!seen.length) seen = tips;
       for (var c = 0; c < 8; c++) {
-        var cand = tips[Math.floor(Math.random() * tips.length)], near = 1e9;
+        var cand = seen[Math.floor(Math.random() * seen.length)], near = 1e9;
         for (var q = 0; q < runs.length; q++) if (!runs[q].p) near = Math.min(near, Math.hypot(bx[runs[q].a] - bx[cand], by[runs[q].a] - by[cand]));
         if (near > far) { far = near; leafAt = cand; }
       }
@@ -348,9 +385,10 @@
         return;
       }
       var cand = 0;
-      for (var c = 0; c < 20; c++) { cand = 1 + Math.floor(Math.random() * (N - 1)); if (dep[cand] >= 2) break; }
+      // Somewhere in view, and only a few levels deep, so it stays a patch.
+      for (var c = 0; c < 40; c++) { cand = 1 + Math.floor(Math.random() * (N - 1)); if (dep[cand] >= 2 && by[cand] > sy && by[cand] < sy + H) break; }
       var set = [cand], stack = [cand];
-      while (stack.length) { var k = kids[stack.pop()]; for (var j = 0; j < k.length; j++) { set.push(k[j]); stack.push(k[j]); } }
+      while (stack.length) { var k = kids[stack.pop()]; for (var j = 0; j < k.length; j++) if (dep[k[j]] < dep[cand] + 6) { set.push(k[j]); stack.push(k[j]); } }
       flashes.push({ s: now, set: set });
       if (flashes.length > 6) flashes.shift();
     }
@@ -361,7 +399,7 @@
         if (s.p) { s.sx = s.p.ex; s.sy = s.p.ey; } else { s.sx = bx[s.a] + ox[s.a]; s.sy = by[s.a] + oy[s.a]; }
         if (!still) {
           if (gustAt > 0) {
-            var g = ((s.ex - W / 2) * gdx + (s.ey - H / 2) * gdy - (gustFrom + (now - gustAt) * 0.32)) / 340;
+            var g = ((s.ex - W / 2) * gdx + (s.ey - gcy) * gdy - (gustFrom + (now - gustAt) * 0.32)) / 340;
             if (g > -3 && g < 3) { var gf = Math.exp(-g * g) * 0.08 * gustPower; s.vx += gf * gdx; s.vy += gf * gdy; }
           }
           s.vx += Math.sin(now * 0.004 + s.ph) * 0.004;
@@ -372,8 +410,8 @@
         s.ex = s.sx + (Math.cos(s.ang) * s.len + s.lx) * k; s.ey = s.sy + (Math.sin(s.ang) * s.len + s.ly) * k;
         if (k <= 0) continue;
         var ps = s.dead ? now - s.dead : -1, fade = ps < 350 ? 1 : Math.max(0, 1 - (ps - 350) / (PRUNE - 350));
-        x.strokeStyle = 'rgba(140,160,185,' + Math.max(0.035, 0.36 - (dep[runRoot(s).a] + 1 + s.lvl) * 0.032) * fade + ')';
-        x.lineWidth = Math.max(0.4, 1.5 - (dep[runRoot(s).a] + 1 + s.lvl) * 0.14);
+        x.strokeStyle = 'rgba(140,160,185,' + Math.max(0.075, 0.36 - (dep[runRoot(s).a] + 1 + s.lvl) * 0.032) * fade + ')';
+        x.lineWidth = Math.max(0.5, 1.5 - (dep[runRoot(s).a] + 1 + s.lvl) * 0.14);
         x.beginPath(); x.moveTo(s.sx, s.sy); x.lineTo(s.ex, s.ey); x.stroke();
         // New growth is lit while it spreads and cools off after; a flash lights it again.
         var hl = Math.max(k < 1 ? 1 : Math.max(0, 1 - (now - s.born - s.dur) / 1100), now < s.fl ? 0 : Math.max(0, 1 - (now - s.fl) / 1000));
@@ -405,8 +443,14 @@
       // Growth speeds up as it goes: starts a touch faster than real time and
       // keeps accelerating, so the whole system is out in about three seconds.
       var e = now - t0, t = still ? 1e9 : 1.2 * e + e * e / 3750;
+      sy = Math.max(0, Math.min(WH - H, scrollY));
+      // The name rides up with the page, then stays at the top.
+      mark.style.top = Math.max(34, H * 0.3 - sy) + 'px';
+      veil.style.opacity = Math.max(0, Math.min(1, (sy - H * 0.3 + 80) / 120));
       if (!still) physics(now);
-      x.clearRect(0, 0, W, H);
+      x.setTransform(dpr, 0, 0, dpr, 0, -sy * dpr);
+      x.clearRect(0, sy, W, H);
+      var vt = sy - 60, vb = sy + H + 60;
       x.lineCap = 'round';
       if (!still) {
         glow.fill(0);
@@ -432,23 +476,26 @@
         }
       }
       // The roots themselves: one path per depth, since each depth shares a look.
-      for (var dd = 0; dd <= 11; dd++) {
+      for (var dd = 0; dd <= 40; dd++) {
         x.beginPath();
         for (var i0 = 1; i0 < N; i0++) {
           if (dep[i0] !== dd) continue;
+          if ((by[i0] < vt && by[par[i0]] < vt) || (by[i0] > vb && by[par[i0]] > vb)) continue;
           var k0 = (t - tt[i0]) / du[i0];
           if (k0 <= 0) continue;
           if (k0 > 1) k0 = 1;
           var p0 = par[i0], xa = bx[p0] + ox[p0], ya = by[p0] + oy[p0];
           x.moveTo(xa, ya); x.lineTo(xa + (bx[i0] + ox[i0] - xa) * k0, ya + (by[i0] + oy[i0] - ya) * k0);
         }
-        x.strokeStyle = 'rgba(140,160,185,' + Math.max(0.035, 0.36 - dd * 0.032) + ')';
-        x.lineWidth = Math.max(0.4, 1.5 - dd * 0.14);
+        // Depth thins and dims them up to a point; below that, distance does the fading.
+        x.strokeStyle = 'rgba(140,160,185,' + Math.max(0.075, 0.36 - dd * 0.032) + ')';
+        x.lineWidth = Math.max(0.5, 1.5 - dd * 0.14);
         x.stroke();
       }
       // Light on top: flashes and pulses.
       for (var i = 1; i < N; i++) {
         if (glow[i] <= 0.01 && !pulses.length) continue;
+        if ((by[i] < vt && by[par[i]] < vt) || (by[i] > vb && by[par[i]] > vb)) continue;
         var k = (t - tt[i]) / du[i];
         if (k <= 0) continue;
         if (k > 1) k = 1;
@@ -470,7 +517,7 @@
         }
       }
       for (var j = 0; j < N; j++) {
-        if (!leaf[j]) continue;
+        if (!leaf[j] || by[j] < vt || by[j] > vb) continue;
         // Only some tips twinkle, or the thousands of them blur into a band.
         if (j % 3 && glow[j] <= 0.01 && !pulses.length) continue;
         var age = t - tt[j] - du[j];
@@ -492,6 +539,13 @@
         if (e > 3600 && now > nextFlash) { flash(now); nextFlash = now + 1500 + Math.random() * 3500; }
         liveBranches(now);
       }
+      // Far down, the roots fade into the dark.
+      var f0 = WH * 0.55, f1 = WH * 0.97;
+      if (vb > f0) {
+        var fg = x.createLinearGradient(0, f0, 0, f1);
+        fg.addColorStop(0, 'rgba(5,6,7,0)'); fg.addColorStop(1, 'rgba(5,6,7,1)');
+        x.fillStyle = fg; x.fillRect(0, Math.max(f0, sy), W, H);
+      }
       for (var z = pulses.length - 1; z >= 0; z--)
         if ((now - pulses[z].s) * SPEED > pulses[z].max + 900 * SPEED + TRAIL) pulses.splice(z, 1);
       if (!still) requestAnimationFrame(frame);
@@ -508,14 +562,25 @@
       }, { passive: true });
       addEventListener('pointerup', function (e) {
         if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 10 && !(e.target.closest && e.target.closest('a')))
-          pulse(e.clientX, e.clientY);
+          pulse(e.clientX, e.clientY + sy);
         down = null;
         if (e.pointerType !== 'mouse') ptr.on = false;
       }, { passive: true });
       document.addEventListener('pointerleave', function () { ptr.on = false; });
     }
 
-    var rt; addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(function () { grow(); if (still) frame(0); }, 150); });
+    var rt; addEventListener('resize', function () {
+      clearTimeout(rt);
+      rt = setTimeout(function () {
+        // Phones resize the window as the address bar slides away; don't regrow for that.
+        if (innerWidth === W && Math.abs(innerHeight - H) < 160) return;
+        grow(); if (still) frame(0);
+      }, 150);
+    });
+    if (still) addEventListener('scroll', function () { frame(0); }, { passive: true });
+    // The paragraph eases in as it comes into view.
+    if ('IntersectionObserver' in window) new IntersectionObserver(function (es) { es.forEach(function (en) { if (en.isIntersecting) why.classList.add('shown'); }); }, { threshold: 0.25 }).observe(why);
+    else why.classList.add('shown');
     grow(); requestAnimationFrame(frame);
 
     // Real signals. A fixed part (agents, active runs, total runs, last
