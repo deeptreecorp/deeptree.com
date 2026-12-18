@@ -8,15 +8,19 @@
   <meta name="theme-color" content="#050607">
   <link rel="icon" href="logo.png">
   <style>
-    html, body { margin: 0; background: #050607; overflow-x: hidden; }
+    html, body { margin: 0; background: #050607; }
+    /* clip, not hidden: a hidden body becomes a scroll box and breaks the sticky name. */
+    html { overflow-x: hidden; } body { overflow-x: clip; }
     body { min-height: 100%; }
     body { color: #8a9099; font: 12px/1.6 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
-    canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
+    /* The canvas is as tall as the page and scrolls with it, so the roots never lag the text. */
+    canvas { position: absolute; left: 0; top: 0; width: 100%; }
     body { -webkit-tap-highlight-color: transparent; touch-action: pan-y; }
     .mark {
-      position: fixed; left: 50%; top: 30vh; transform: translate(-50%, -50%); z-index: 2;
+      /* Rides up with the page, then sticks at the top (margin-top set from the window height). */
+      position: sticky; top: 34px; width: fit-content; margin: 30vh auto 0; transform: translateY(-50%); z-index: 2;
       text-shadow: 0 0 10px #050607, 0 0 20px #050607;
-      margin: 0; color: #d9dee5; font: 400 22px/1 "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+      color: #d9dee5; font: 400 22px/1 "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
       letter-spacing: -0.01em; font-style: italic;
       opacity: 0; animation: in 2s ease 0.3s forwards;
     }
@@ -148,7 +152,10 @@
       WH = Math.round(H * 2.35);
       document.body.style.height = WH + 'px';
       why.style.top = Math.round(H * 1.3) + 'px';
-      c.width = W * dpr; c.height = H * dpr;
+      mark.style.marginTop = Math.round(H * 0.3) + 'px';
+      // Keep the tall canvas under ~14M pixels (iOS refuses bigger ones).
+      dpr = Math.min(devicePixelRatio || 1, 2, Math.sqrt(14e6 / (W * WH)));
+      c.style.height = WH + 'px'; c.width = Math.round(W * dpr); c.height = Math.round(WH * dpr);
       var L = { bx: [], by: [], par: [], dep: [], tt: [], du: [], leaf: [] };
       function node(px, py, p, d, t, dur, isLeaf) {
         L.bx.push(px); L.by.push(py); L.par.push(p); L.dep.push(d); L.tt.push(t); L.du.push(dur); L.leaf.push(isLeaf);
@@ -456,13 +463,14 @@
       // keeps accelerating, so the whole system is out in about three seconds.
       var e = now - t0, t = still ? 1e9 : 1.2 * e + e * e / 3750;
       sy = Math.max(0, Math.min(WH - H, scrollY));
-      // The name rides up with the page, then stays at the top.
-      mark.style.top = Math.max(34, H * 0.3 - sy) + 'px';
       veil.style.opacity = Math.max(0, Math.min(1, (sy - H * 0.3 + 80) / 120));
       if (!still) physics(now);
-      x.setTransform(dpr, 0, 0, dpr, 0, -sy * dpr);
-      x.clearRect(0, sy, W, H);
-      var vt = sy - 60, vb = sy + H + 60;
+      // Redraw a band around the window, with room for a fling's momentum;
+      // the browser scrolls the canvas itself between frames.
+      var vt = Math.max(0, sy - H * 0.4), vb = Math.min(WH, sy + H * 1.4);
+      x.setTransform(dpr, 0, 0, dpr, 0, 0);
+      x.clearRect(0, vt, W, vb - vt);
+      x.save(); x.beginPath(); x.rect(0, vt, W, vb - vt); x.clip();
       x.lineCap = 'round';
       if (!still) {
         glow.fill(0);
@@ -556,8 +564,9 @@
       if (vb > f0) {
         var fg = x.createLinearGradient(0, f0, 0, f1);
         fg.addColorStop(0, 'rgba(5,6,7,0)'); fg.addColorStop(1, 'rgba(5,6,7,1)');
-        x.fillStyle = fg; x.fillRect(0, Math.max(f0, sy), W, H);
+        x.fillStyle = fg; x.fillRect(0, Math.max(f0, vt), W, vb - Math.max(f0, vt));
       }
+      x.restore();
       for (var z = pulses.length - 1; z >= 0; z--)
         if ((now - pulses[z].s) * SPEED > pulses[z].max + 900 * SPEED + TRAIL) pulses.splice(z, 1);
       if (!still) requestAnimationFrame(frame);
@@ -579,6 +588,9 @@
         if (e.pointerType !== 'mouse') ptr.on = false;
       }, { passive: true });
       document.addEventListener('pointerleave', function () { ptr.on = false; });
+      // A finger that starts a scroll gets cancelled, not lifted: let go of it,
+      // or the breeze stays stuck under it and blows through the roots as the page moves.
+      addEventListener('pointercancel', function () { ptr.on = false; down = null; }, { passive: true });
     }
 
     var rt; addEventListener('resize', function () {
